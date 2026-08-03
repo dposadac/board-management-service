@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Principio I: Kanban.Domain no declara NINGUNA referencia a paquete externo ni a otro
+    proyecto. Cualquier PackageReference aqui es una violacion de la constitucion.
+
+    Unica excepcion, heredada de Directory.Build.props: StyleCop.Analyzers, que es un
+    analizador de tiempo de compilacion con PrivateAssets="all". No es dependencia de
+    ejecucion y no aparece en los ensamblados referenciados, por lo que la guarda
+    arquitectonica de DependencyDirectionTests sigue siendo valida.
+
+    Las propiedades comunes (TargetFramework, Nullable, ImplicitUsings) viven en
+    Directory.Build.props: repetirlas aqui violaria DRY.
+  -->
+
+</Project>
+

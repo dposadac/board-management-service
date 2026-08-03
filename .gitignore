@@ -1,0 +1,47 @@
+# Artefactos de compilacion .NET
+bin/
+obj/
+[Dd]ebug/
+[Rr]elease/
+publish/
+*.dll
+*.pdb
+
+# Archivos de usuario y de IDE
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+.vs/
+.vscode/
+.idea/
+
+# Configuracion local y secretos: NUNCA versionar valores reales
+.env
+.env.local
+.env.*.local
+*.pfx
+*.key
+appsettings.Development.local.json
+appsettings.Production.json
+
+# Herramientas
+*.log
+TestResults/
+coverage/
+*.coverage
+*.trx
+
+# Sistema operativo
+.DS_Store
+Thumbs.db
+*.tmp
+*.swp
+
+
+.claude/
+.github/
+.specify/
+.docs/
+.specs/
+specs/

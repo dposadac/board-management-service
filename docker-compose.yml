@@ -1,0 +1,59 @@
+# ---------------------------------------------------------------------------------------
+# ATENCION - Resolucion de C-001 (ver specs/001-backend-hexagonal-baseline/spec.md)
+#
+# Las credenciales de este archivo son EXCLUSIVAMENTE DE DESARROLLO. Existen para que el
+# evaluador pueda levantar el entorno con un solo comando y sin editar nada. NO deben
+# reutilizarse en produccion bajo ninguna circunstancia.
+#
+# El Articulo 4 de la constitucion prohibe secretos en appsettings.json; por eso los valores
+# efectivos viven aqui, en el archivo de orquestacion de entorno, y no en la configuracion
+# de la aplicacion. En produccion estos valores llegan por variables de entorno del gestor
+# de despliegue, nunca desde un archivo versionado.
+# ---------------------------------------------------------------------------------------
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: flowboard-db
+    environment:
+      POSTGRES_DB: flowboard
+      POSTGRES_USER: flowboard
+      POSTGRES_PASSWORD: flowboard-dev-password
+    # El puerto de la base NO se publica en el host a proposito: la Api la alcanza por la red
+    # interna de compose, y publicarlo hacia fuera hace que `docker compose up` falle en
+    # cualquier maquina que ya tenga un PostgreSQL escuchando en 5432. Si necesitas conectarte
+    # desde el anfitrion, añade aqui `ports: ["5433:5432"]`.
+    volumes:
+      - flowboard-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      # La Api tolera que la base no este lista, pero el healthcheck evita que ese
+      # reintento llegue siquiera a activarse en el caso normal.
+      test: ["CMD-SHELL", "pg_isready -U flowboard -d flowboard"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: flowboard-api
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      POSTGRES__CONNECTIONSTRING: "Host=db;Port=5432;Database=flowboard;Username=flowboard;Password=flowboard-dev-password"
+      JWT__SECRET: "flowboard-secreto-de-desarrollo-no-apto-para-produccion"
+      JWT__ISSUER: "flowboard-api"
+      JWT__AUDIENCE: "flowboard-client"
+      JWT__EXPIRYMINUTES: "480"
+      # Debe coincidir con el pepper usado al precomputar los hashes de SeedInitialUsers.
+      # Cambiarlo deja a los usuarios precargados sin poder autenticarse (ver README).
+      HASHING__PEPPER: "pepper-de-desarrollo-flowboard"
+      HASHING__WORKFACTOR: "12"
+    ports:
+      - "8080:8080"
+
+volumes:
+  flowboard-pgdata:

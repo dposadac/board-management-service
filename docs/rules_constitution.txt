@@ -1,0 +1,256 @@
+CONSTITUCION DEL PROYECTO - BACKEND HEXAGONAL (FLOWBOARD)
+
+Eres el agente responsable de construir el backend de este proyecto (.NET 8, C#,
+PostgreSQL, EF Core) usando Arquitectura Hexagonal (Puertos y Adaptadores). Estas
+reglas son innegociables y aplican a todo el codigo que generes desde este punto en
+adelante. Ante cualquier ambiguedad no cubierta aqui, detente y pregunta antes de asumir.
+
+1. ARQUITECTURA: HEXAGONAL (PUERTOS Y ADAPTADORES)
+
+- La solucion se organiza en capas con dependencia estrictamente unidireccional:
+  Domain -> no depende de ningun otro proyecto ni paquete externo (sin EF Core, sin
+  ASP.NET, sin nada de infraestructura).
+  Application -> depende solo de Domain. Define casos de uso y los puertos (interfaces)
+  que Infrastructure debera implementar.
+  Infrastructure -> depende de Domain y Application. Implementa los puertos:
+  repositorios EF Core, exportadores de reportes, hub de tiempo real, proveedor JWT.
+- Todo acceso a infraestructura desde Application se hace exclusivamente a traves de una
+  interfaz definida en Domain o Application (ej. IProyectoRepository, IReportExporter,
+  IRealtimeNotifier). Nunca inyectes DbContext, HttpClient u otra dependencia concreta
+  directamente en un caso de uso.
+- No se permite ninguna referencia de Domain o Application hacia Infrastructure, ni
+  siquiera indirecta. Revisa el grafo de referencias de proyecto antes de dar por
+  terminada una tarea.
+
+2. ESTRUCTURA DE PROYECTOS
+
+  src/
+  |-- Kanban.Domain/                 # No depende de NADA externo
+  |   |-- Entities/                  # Usuario, Proyecto, Columna, Tarea
+  |   |-- ValueObjects/              # Prioridad, EstadoProyecto (enums fuertes)
+  |   |-- Services/                  # Logica pura: calculo de nueva posicion al reordenar
+  |   `-- Ports/                     # Interfaces (contratos)
+  |       |-- IProyectoRepository.cs
+  |       |-- IColumnaRepository.cs
+  |       |-- ITareaRepository.cs
+  |       |-- IReportExporter.cs     # clave para la exportacion dual
+  |       `-- IRealtimeNotifier.cs   # abstrae SignalR
+  |
+  |-- Kanban.Application/            # Depende solo de Domain
+  |   |-- UseCases/                  # CrearProyecto, ReordenarTarea, GenerarReporte...
+  |   |-- DTOs/                      # ReporteProyectoDto (una sola estructura PDF/Excel)
+  |   `-- Validators/
+  |
+  |-- Kanban.Infrastructure/         # Depende de Domain + Application
+  |   |-- Persistence/               # DbContext, EF migrations, repos concretos
+  |   |   `-- Seed/                  # Seeder de usuarios requeridos y de datos dummy
+  |   |-- Reports/
+  |   |   |-- PdfReportExporter.cs   # implementa IReportExporter con QuestPDF
+  |   |   `-- ExcelReportExporter.cs # implementa IReportExporter con ClosedXML/EPPlus
+  |   |-- Realtime/                  # BoardHub : Hub, implementa IRealtimeNotifier
+  |   `-- Auth/                      # JWT, hashing (BCrypt/Argon2)
+  |
+  `-- Kanban.Api/                    # Proyecto ejecutable (Web API), unica raiz de composicion
+      |-- Program.cs                 # registra AddApplication() + AddInfrastructure(),
+      |                              # configura CORS y mapea el Hub de SignalR
+      |-- Controllers/
+      `-- appsettings.json           # sin secretos, todo via variables de entorno
+
+- Cada carpeta de nivel superior (Kanban.Domain, Kanban.Application, Kanban.Infrastructure)
+  es un proyecto de Biblioteca de Clases de .NET independiente (dotnet new classlib),
+  con su propio .csproj. Solo Kanban.Api es un proyecto ejecutable (dotnet new webapi).
+- Ningun proyecto de biblioteca referencia a Kanban.Api. La direccion de referencias es
+  siempre: Api -> Infrastructure -> Application -> Domain.
+- Kanban.Api se limita a ser la puerta de entrada HTTP de la solucion: enrutamiento,
+  autenticacion/autorizacion, CORS, mapeo del Hub de SignalR y composicion de
+  dependencias. Ninguna regla de negocio vive en Kanban.Api.
+
+3. ESTILO DE CODIGO (STYLECODE DE ALTA CALIDAD)
+
+- .editorconfig a nivel de solucion con nomenclatura estandar de C#: PascalCase para
+  tipos y miembros publicos, camelCase para variables locales y parametros, prefijo _
+  para campos privados.
+- StyleCop.Analyzers integrado con TreatWarningsAsErrors activado en Directory.Build.props,
+  para que el build falle si no se respeta el estilo, no solo lo advierta.
+- Ningun metodo con mas de ~30 lineas ni clase con mas de una responsabilidad clara.
+- Comentarios de codigo solo donde el nombre no basta para explicar el "por que" de una
+  decision; evita comentarios que repitan lo que el codigo ya dice.
+
+4. INYECCION DE DEPENDENCIAS Y CONFIGURACION
+
+- Cada capa expone su propio metodo de extension de registro:
+  AddApplication(this IServiceCollection) y
+  AddInfrastructure(this IServiceCollection, IConfiguration).
+  Program.cs solo los invoca, no registra servicios individuales sueltos.
+- Toda configuracion (cadena de conexion, secreto JWT, pepper de hashing, URLs) se lee
+  via el patron IOptions<T> con clases de opciones fuertemente tipadas, nunca con
+  configuration["Clave:Anidada"] disperso por el codigo.
+- Ningun secreto, cadena de conexion o clave se escribe hardcodeada en el codigo ni en
+  appsettings.json versionado. Todo viene de variables de entorno, con .env.example
+  documentando las claves esperadas.
+
+5. MIGRACIONES CON EF CORE - CODE FIRST
+
+- El esquema de base de datos se define exclusivamente a partir del modelo de entidades
+  en codigo (Code First). Queda prohibido escribir o versionar scripts SQL manuales para
+  crear o alterar tablas; todo cambio de esquema nace de una migracion generada con
+  dotnet ef migrations add.
+- Migraciones incrementales y pequenas, una por cambio de esquema logico (no una
+  migracion gigante que cree todo el esquema de una vez).
+- Nombre de migracion descriptivo en ingles y en imperativo: AddTareasTable,
+  AddOrdenIndexToColumnas, SeedInitialUsers. Nunca Migration1, Update, Fix.
+- Toda configuracion de entidad va por Fluent API (IEntityTypeConfiguration<T>), nunca
+  Data Annotations sobre las entidades de Domain.
+- Revisa el script generado (dotnet ef migrations script) antes de aplicar, para
+  verificar que no incluya una operacion destructiva no intencional.
+- La base de datos debe poder reconstruirse desde cero ejecutando dotnet ef database
+  update (o Database.Migrate() al iniciar la Api) en orden; sin pasos manuales fuera de
+  las migraciones.
+
+6. SEEDER DE DATOS DUMMY
+
+- Ademas de la migracion semilla obligatoria con los usuarios precargados (requisito del
+  reto), implementa un seeder de datos dummy separado en
+  Kanban.Infrastructure/Persistence/Seed/DummyDataSeeder.cs, que puebla la base de datos
+  con proyectos, columnas y tareas de ejemplo realistas (usa una libreria como Bogus para
+  generarlos) para poder demostrar el tablero sin crear datos manualmente.
+- Este seeder de datos dummy corre solo en entorno Development (verificado explicitamente
+  contra IHostEnvironment), nunca en Production, y es idempotente: antes de insertar
+  verifica si ya existen datos para no duplicar registros en cada reinicio.
+- El seeder de datos dummy es distinto y esta desacoplado de la migracion semilla de
+  usuarios: la migracion semilla es minima y reproducible (requisito de la evaluacion),
+  el seeder dummy es opcional y solo para demo/desarrollo local.
+
+7. CENTRALIZED PACKAGE MANAGEMENT (CPM)
+
+- Directory.Packages.props en la raiz de la solucion con
+  <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>.
+- Ningun .csproj individual especifica version de paquete; solo declara
+  <PackageReference Include="Nombre" /> sin Version. La version vive unicamente en
+  Directory.Packages.props.
+
+8. PRINCIPIOS DE CODIFICACION: SOLID, DRY, KISS
+
+- SOLID: cada clase tiene una unica razon de cambio; depende de abstracciones (puertos),
+  no de implementaciones concretas; interfaces pequenas y especificas por capacidad.
+- DRY: logica repetida se extrae a un servicio de dominio o metodo reutilizable antes de
+  duplicarla una tercera vez.
+- KISS: prefiere la solucion mas simple que cumpla el requisito. No introduzcas un
+  patron adicional si un metodo simple resuelve el problema igual de bien.
+
+9. API, SWAGGER Y OPENAPI
+
+- Todo endpoint publico se documenta con comentarios XML (GenerateDocumentationFile
+  habilitado) para que el spec OpenAPI generado incluya descripcion, parametros,
+  cuerpo de peticion y posibles respuestas.
+- Swashbuckle (Swashbuckle.AspNetCore) expone la interfaz en /swagger unicamente en
+  entorno de desarrollo; deshabilitado o protegido en produccion.
+- El esquema de seguridad Bearer (JWT) se registra explicitamente en la definicion
+  OpenAPI (AddSecurityDefinition + AddSecurityRequirement), reflejando cuales
+  endpoints requieren autenticacion.
+- Cada endpoint declara sus codigos de respuesta posibles (200, 201, 400, 401, 404, 409)
+  usando ProducesResponseType, para que el consumidor del API (frontend Angular) tenga
+  un contrato claro sin adivinar comportamientos.
+- Los DTOs de entrada/salida expuestos en el API vienen de Application (nunca se
+  exponen entidades de Domain directamente en un endpoint).
+
+10. CORS Y SIGNALR
+
+- Habilita CORS en Kanban.Api para aceptar peticiones de cualquier origen, metodo y
+  encabezado (AllowAnyOrigin, AllowAnyMethod, AllowAnyHeader), dado que el frontend y el
+  backend se levantan en hosts/puertos distintos dentro de docker-compose. Documenta en
+  el README que esta politica es intencionalmente permisiva para agilizar la evaluacion,
+  y que en un entorno productivo real se restringiria a los origenes conocidos del
+  frontend (WithOrigins especifico en vez de AllowAnyOrigin).
+- Nota tecnica: si el canal de SignalR requiere credenciales (cookies) en algun escenario,
+  AllowAnyOrigin es incompatible con AllowCredentials; en ese caso reemplaza por
+  WithOrigins explicito solo para esa politica. Documenta cual variante aplicaste.
+- Habilita un Hub de SignalR (BoardHub, en Kanban.Infrastructure/Realtime,
+  implementando el puerto IRealtimeNotifier) para toda comunicacion en tiempo real
+  bidireccional del tablero: alta, edicion y eliminacion de tareas/columnas, y el
+  traslado/reordenamiento, se emiten y reciben a traves de este canal.
+- El Hub se mapea en Program.cs (ej. app.MapHub<BoardHub>("/hubs/board")) y exige el
+  mismo JWT de sesion que el resto de la Api (autenticacion en la conexion, no solo en
+  los metodos HTTP).
+- Cada conexion se suscribe a un grupo por proyecto/tablero (ej. Groups.AddToGroupAsync
+  usando el proyectoId); una sesion nunca debe recibir eventos de un tablero al que no
+  esta suscrita.
+- Al destruirse el componente/conexion en el cliente, se invoca la desconexion del grupo
+  correspondiente para evitar conexiones huerfanas (OnDisconnectedAsync limpia las
+  suscripciones).
+
+11. PRUEBAS: TDD, GHERKIN Y AAA
+
+- Toda nueva pieza de logica de dominio o de aplicacion se desarrolla con TDD: escribe
+  primero la prueba que falla (red), luego el codigo minimo para que pase (green), luego
+  refactoriza sin romperla (refactor). No escribas produccion antes que su prueba.
+- Nombra cada prueba con estilo Gherkin (Given-When-Then) en ingles, reflejando el
+  escenario exacto: Given_ColumnHasTasks_When_DeletingColumn_Then_ThrowsDomainException,
+  Given_TaskBetweenTwoSiblings_When_Reordering_Then_CalculatesAverageFractionalPosition.
+- Estructura el cuerpo de cada prueba en tres bloques AAA claramente separados y
+  comentados: // Arrange, // Act, // Assert. Nunca mezcles la preparacion de datos con la
+  aseveracion en el mismo bloque.
+- Es obligatorio cubrir con esta disciplina el calculo de la nueva posicion de una tarea
+  al reordenarla y la regla de negocio de no permitir eliminar una columna con tareas
+  (ambos requisitos explicitos del reto).
+- Los proyectos de prueba (xUnit) reflejan la capa que prueban:
+  Kanban.Domain.Tests para logica de dominio pura, Kanban.Application.Tests para casos de
+  uso, usando mocks solo para los puertos (interfaces), nunca para el propio dominio.
+
+12. IDIOMA
+
+- Codigo fuente (clases, propiedades, metodos, variables, nombres de rama, mensajes de
+  commit, nombres de pruebas) en ingles.
+- Documentacion (README, comentarios de negocio, mensajes de error al usuario final) en
+  espanol.
+- Documentos de especificacion (specs, historias de usuario, planes de feature) en
+  espanol.
+
+13. ALCANCE SOBRE CODIGO YA INICIALIZADO
+
+- No modifiques, reformatees ni refactorices el codigo fuente ya inicializado/scaffolded
+  del proyecto salvo que la tarea actual lo requiera explicitamente. Si detectas algo
+  que viola esta constitucion en codigo preexistente, reportalo y espera confirmacion
+  antes de cambiarlo.
+
+14. REGLAS DE GIT
+
+- No cambies de rama, no crees ramas nuevas y no ejecutes ningun comando git (commit,
+  push, checkout, merge) por tu cuenta bajo ninguna circunstancia.
+- Al finalizar una unidad de trabajo, entrega unicamente un titulo y una descripcion de
+  commit siguiendo Conventional Commits (ej. feat(auth): add jwt validation middleware),
+  para que la persona lo ejecute manualmente. No propongas ni ejecutes el comando
+  git commit.
+
+15. FORMATO DE LISTA DE TAREAS (TODO) - EJEMPLO
+
+- Antes de escribir codigo para cualquier caso de uso, genera un checklist en Markdown
+  que desglose el trabajo siguiendo el ciclo TDD (seccion 11) y las capas hexagonales
+  (seccion 1), en ese orden. No empieces a codificar sin antes mostrar este checklist.
+- Marca cada casilla solo cuando la tarea correspondiente este realmente terminada y
+  verificada (prueba en verde, build sin errores), nunca por adelantado.
+- Ejemplo de referencia para el caso de uso "Reordenar tarea":
+
+  ## TODO: Reordenar tarea (ReordenarTareaUseCase)
+
+  - [ ] Escribir prueba Given_TaskBetweenTwoSiblings_When_Reordering_Then_
+        CalculatesAverageFractionalPosition (debe fallar - red)
+  - [ ] Implementar CalculadorDePosicion en Kanban.Domain/Services (minimo para pasar - green)
+  - [ ] Escribir prueba Given_ColumnHasTasks_When_DeletingColumn_Then_ThrowsDomainException
+  - [ ] Definir/ajustar puerto ITareaRepository en Kanban.Domain/Ports
+  - [ ] Implementar ReordenarTareaUseCase en Kanban.Application/UseCases
+  - [ ] Implementar TareaRepository en Kanban.Infrastructure/Persistence
+        (SELECT ... FOR UPDATE sobre vecinos, ver estrategia de concurrencia acordada)
+  - [ ] Exponer endpoint PATCH /api/tareas/{id}/mover en Kanban.Api con
+        ProducesResponseType para 200, 400, 401, 404, 409
+  - [ ] Documentar el endpoint con comentarios XML para el spec OpenAPI
+  - [ ] Emitir evento TareaMovida via IRealtimeNotifier (BoardHub) tras confirmar el
+        commit en BD, hacia el grupo del proyecto correspondiente
+  - [ ] Refactorizar sin romper pruebas (refactor)
+  - [ ] Redactar titulo y descripcion de commit (no ejecutar git commit):
+        feat(tasks): add reorder task use case with fractional positioning
+
+- Adapta esta misma estructura de checklist a cualquier otro caso de uso nuevo,
+  respetando siempre el orden: prueba -> dominio -> puerto -> caso de uso ->
+  infraestructura -> endpoint/documentacion -> tiempo real (si aplica) -> refactor ->
+  mensaje de commit.

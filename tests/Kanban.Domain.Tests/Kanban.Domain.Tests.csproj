@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <!--
+    Kanban.Application se referencia unicamente para inspeccionar su ensamblado por reflexion
+    en la guarda arquitectonica (R-006). No se prueba logica de aplicacion desde aqui.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Kanban.Domain\Kanban.Domain.csproj" />
+    <ProjectReference Include="..\..\src\Kanban.Application\Kanban.Application.csproj" />
+  </ItemGroup>
+
+</Project>
