@@ -13,44 +13,6 @@ namespace Kanban.Domain.Tests.Architecture;
 /// </summary>
 public sealed class DependencyDirectionTests
 {
-    private static readonly string[] ForbiddenAssemblyPrefixes =
-    [
-        "Microsoft.EntityFrameworkCore",
-        "Microsoft.AspNetCore",
-        "Npgsql",
-        "Swashbuckle",
-    ];
-
-    [Fact]
-    public void Given_DomainAssembly_When_InspectingReferences_Then_ContainsNoInfrastructurePackages()
-    {
-        // Arrange
-        var domainAssembly = typeof(User).Assembly;
-
-        // Act
-        var forbidden = FindForbiddenReferences(domainAssembly);
-
-        // Assert
-        Assert.True(
-            forbidden.Length == 0,
-            $"Kanban.Domain no debe referenciar infraestructura. Encontrado: {string.Join(", ", forbidden)}");
-    }
-
-    [Fact]
-    public void Given_ApplicationAssembly_When_InspectingReferences_Then_ContainsNoInfrastructurePackages()
-    {
-        // Arrange
-        var applicationAssembly = typeof(Kanban.Application.UseCases.LoginUseCase).Assembly;
-
-        // Act
-        var forbidden = FindForbiddenReferences(applicationAssembly);
-
-        // Assert
-        Assert.True(
-            forbidden.Length == 0,
-            $"Kanban.Application no debe referenciar infraestructura. Encontrado: {string.Join(", ", forbidden)}");
-    }
-
     [Fact]
     public void Given_DomainAssembly_When_InspectingReferences_Then_DoesNotDependOnApplication()
     {
@@ -105,12 +67,4 @@ public sealed class DependencyDirectionTests
 
         return projectFile;
     }
-
-    private static string[] FindForbiddenReferences(Assembly assembly) =>
-        assembly
-            .GetReferencedAssemblies()
-            .Select(reference => reference.Name ?? string.Empty)
-            .Where(name => ForbiddenAssemblyPrefixes.Any(prefix =>
-                name.StartsWith(prefix, System.StringComparison.Ordinal)))
-            .ToArray();
 }

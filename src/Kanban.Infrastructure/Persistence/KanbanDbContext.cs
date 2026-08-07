@@ -1,30 +1,33 @@
 using Kanban.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
+using DomainTask = Kanban.Domain.Entities.ColumnTask;
 
 namespace Kanban.Infrastructure.Persistence;
 
-/// <summary>
-/// Contexto de EF Core de FlowBoard.
-/// </summary>
 public sealed class KanbanDbContext : DbContext
 {
-    /// <summary>
-    /// Inicializa una nueva instancia de <see cref="KanbanDbContext"/>.
-    /// </summary>
-    /// <param name="options">Opciones del contexto.</param>
     public KanbanDbContext(DbContextOptions<KanbanDbContext> options)
         : base(options)
     {
     }
 
-    /// <summary>Gets el conjunto de usuarios.</summary>
     public DbSet<User> Users => Set<User>();
 
-    /// <inheritdoc />
+    public DbSet<Priority> Priorities => Set<Priority>();
+
+    public DbSet<Status> Statuses => Set<Status>();
+
+    public DbSet<Project> Projects => Set<Project>();
+
+    public DbSet<Column> Columns => Set<Column>();
+
+    public DbSet<DomainTask> Tasks => Set<DomainTask>();
+
+    public DbSet<UserProject> UserProjects => Set<UserProject>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(KanbanDbContext).Assembly);
-
         base.OnModelCreating(modelBuilder);
     }
 }

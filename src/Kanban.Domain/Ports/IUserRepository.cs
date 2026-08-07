@@ -15,4 +15,12 @@ public interface IUserRepository
     /// <param name="cancellationToken">Token de cancelacion.</param>
     /// <returns>El usuario, o <c>null</c> si no existe.</returns>
     Task<User?> FindByEmailAsync(string email, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Verifica si existe un usuario con el identificador dado.
+    /// </summary>
+    /// <param name="id">Identificador del usuario.</param>
+    /// <param name="cancellationToken">Token de cancelacion.</param>
+    /// <returns><c>true</c> si existe una fila con ese identificador.</returns>
+    Task<bool> ExistsAsync(Guid id, CancellationToken cancellationToken);
 }

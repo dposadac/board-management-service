@@ -11,7 +11,7 @@ namespace Kanban.Domain.Tests.Entities;
 public sealed class UserTests
 {
     private const string ValidEmail = "admin@flowboard.com";
-    private const string ValidDisplayName = "Administrador";
+    private const string ValidName = "Administrador";
     private const string ValidHash = "$2a$12$abcdefghijklmnopqrstuv";
 
     [Theory]
@@ -23,20 +23,20 @@ public sealed class UserTests
         var id = Guid.NewGuid();
 
         // Act
-        var act = () => new User(id, email, ValidDisplayName, ValidHash, DateTimeOffset.UtcNow);
+        var act = () => new User(id, ValidName, email, ValidHash, DateTimeOffset.UtcNow, null);
 
         // Assert
         Assert.Throws<ArgumentException>(act);
     }
 
     [Fact]
-    public void Given_EmptyDisplayName_When_ConstructingUser_Then_ThrowsDomainException()
+    public void Given_EmptyName_When_ConstructingUser_Then_ThrowsDomainException()
     {
         // Arrange
         var id = Guid.NewGuid();
 
         // Act
-        var act = () => new User(id, ValidEmail, "  ", ValidHash, DateTimeOffset.UtcNow);
+        var act = () => new User(id, "  ", ValidEmail, ValidHash, DateTimeOffset.UtcNow, null);
 
         // Assert
         Assert.Throws<ArgumentException>(act);
@@ -49,7 +49,7 @@ public sealed class UserTests
         var id = Guid.NewGuid();
 
         // Act
-        var act = () => new User(id, ValidEmail, ValidDisplayName, string.Empty, DateTimeOffset.UtcNow);
+        var act = () => new User(id, ValidName, ValidEmail, string.Empty, DateTimeOffset.UtcNow, null);
 
         // Assert
         Assert.Throws<ArgumentException>(act);
@@ -63,12 +63,12 @@ public sealed class UserTests
         var createdAt = DateTimeOffset.UtcNow;
 
         // Act
-        var user = new User(id, ValidEmail, ValidDisplayName, ValidHash, createdAt);
+        var user = new User(id, ValidName, ValidEmail, ValidHash, createdAt, null);
 
         // Assert
         Assert.Equal(id, user.Id);
         Assert.Equal(ValidEmail, user.Email);
-        Assert.Equal(ValidDisplayName, user.DisplayName);
+        Assert.Equal(ValidName, user.Name);
         Assert.Equal(ValidHash, user.PasswordHash);
         Assert.Equal(createdAt, user.CreatedAt);
 

@@ -1,7 +1,8 @@
 using System.Reflection;
 using System.Text;
 using Kanban.Api.Configuration;
-using Kanban.Infrastructure.Options;
+using Kanban.Application.DTOs;
+using Kanban.Infrastructure.Auth;
 using Kanban.Infrastructure.Realtime;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
@@ -12,13 +13,13 @@ namespace Kanban.Api;
 /// <summary>
 /// Registro de servicios de la capa Api.
 /// </summary>
-/// <remarks>
-/// Existe para cumplir el Articulo 4: sin ella, la autenticacion, Swagger, CORS y SignalR
-/// quedarian como registros sueltos en <c>Program.cs</c>, que la constitucion prohibe
-/// expresamente.
-/// </remarks>
 public static class DependencyInjection
 {
+    /// <summary>
+    /// Categoria de log para los rechazos del esquema Bearer.
+    /// </summary>
+    private const string _authenticationLoggerCategory = "Kanban.Api.Authentication";
+
     /// <summary>
     /// Registra los servicios propios de la capa de presentacion.
     /// </summary>
@@ -33,13 +34,161 @@ public static class DependencyInjection
     {
         services.AddControllers();
         services.AddSignalR();
-        services.AddEndpointsApiExplorer();
 
         services.AddCorsPolicy(configuration, environment);
-        services.AddJwtAuthentication(configuration);
-        services.AddOpenApiDocument();
 
         return services;
+    }
+
+    private static IServiceCollection AddJwtBearerAuthentication(
+        this IServiceCollection services,
+        IConfiguration configuration)
+    {
+        var jwtOptions = configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>()
+            ?? throw new InvalidOperationException(
+                $"Falta la seccion de configuracion '{JwtOptions.SectionName}'.");
+
+        if (Encoding.UTF8.GetByteCount(jwtOptions.Secret) < JwtOptions.MinimumSecretBytes)
+        {
+            throw new InvalidOperationException(
+                $"La clave 'Jwt:Secret' debe tener al menos {JwtOptions.MinimumSecretBytes} bytes. " +
+                "Definala con la variable de entorno Jwt__Secret.");
+        }
+
+        services
+            .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+            .AddJwtBearer(options =>
+            {
+                options.TokenValidationParameters = new TokenValidationParameters
+                {
+                    ValidateIssuer = true,
+                    ValidIssuer = jwtOptions.Issuer,
+                    ValidateAudience = true,
+                    ValidAudience = jwtOptions.Audience,
+                    ValidateIssuerSigningKey = true,
+                    IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtOptions.Secret)),
+                    ValidateLifetime = true,
+                    ClockSkew = TimeSpan.Zero,
+                };
+
+                options.Events = new JwtBearerEvents
+                {
+                    OnChallenge = async context =>
+                    {
+                        context.HandleResponse();
+
+                        // El handler ya dejo en context.Error/ErrorDescription el motivo exacto del
+                        // rechazo (firma, issuer, audiencia, expiracion). Reconstruimos la cabecera
+                        // en lugar de escribir "Bearer" a secas, porque al llamar a HandleResponse()
+                        // el handler ya no la va a componer y ese diagnostico se perderia.
+                        context.Response.Headers.WWWAuthenticate = BuildChallengeHeader(context);
+
+                        if (context.AuthenticateFailure is not null)
+                        {
+                            context.HttpContext.RequestServices
+                                .GetRequiredService<ILoggerFactory>()
+                                .CreateLogger(_authenticationLoggerCategory)
+                                .LogWarning(
+                                    context.AuthenticateFailure,
+                                    "Token Bearer rechazado en {Method} {Path}.",
+                                    context.Request.Method,
+                                    context.Request.Path);
+                        }
+
+                        await WriteApiErrorAsync(
+                            context.Response,
+                            StatusCodes.Status401Unauthorized,
+                            "Unauthorized",
+                            "No esta autenticado. Envie un token valido en la cabecera Authorization.")
+                            .ConfigureAwait(false);
+                    },
+                    OnForbidden = context => WriteApiErrorAsync(
+                        context.Response,
+                        StatusCodes.Status403Forbidden,
+                        "Forbidden",
+                        "No tiene permisos para realizar esta operacion."),
+                };
+            });
+
+        return services;
+    }
+
+    /// <summary>
+    /// Compone la cabecera <c>WWW-Authenticate</c> del reto Bearer conservando el motivo del
+    /// rechazo, con el formato de RFC 6750 seccion 3.
+    /// <para>
+    /// <c>Error</c> y <c>ErrorDescription</c> solo vienen rellenos si el handler tiene activo
+    /// <c>IncludeErrorDetails</c> (su valor por defecto). Si el operador lo desactiva para no
+    /// exponer detalles, aqui salen nulos y la cabecera queda en un <c>Bearer</c> escueto: se
+    /// respeta esa decision en vez de forzar el detalle por nuestra cuenta.
+    /// </para>
+    /// </summary>
+    private static string BuildChallengeHeader(JwtBearerChallengeContext context)
+    {
+        if (string.IsNullOrEmpty(context.Error))
+        {
+            return JwtBearerDefaults.AuthenticationScheme;
+        }
+
+        var header = new StringBuilder(JwtBearerDefaults.AuthenticationScheme)
+            .Append(" error=\"")
+            .Append(EscapeQuotedString(context.Error))
+            .Append('"');
+
+        if (!string.IsNullOrEmpty(context.ErrorDescription))
+        {
+            header
+                .Append(", error_description=\"")
+                .Append(EscapeQuotedString(context.ErrorDescription))
+                .Append('"');
+        }
+
+        if (!string.IsNullOrEmpty(context.ErrorUri))
+        {
+            header
+                .Append(", error_uri=\"")
+                .Append(EscapeQuotedString(context.ErrorUri))
+                .Append('"');
+        }
+
+        return header.ToString();
+    }
+
+    /// <summary>
+    /// Escapa un valor para incrustarlo en un <c>quoted-string</c> de cabecera HTTP (RFC 9110
+    /// seccion 5.6.4). Las descripciones de error incluyen mensajes de excepcion, y una comilla
+    /// sin escapar dentro de una de ellas romperia el parseo de toda la cabecera.
+    /// </summary>
+    private static string EscapeQuotedString(string value) =>
+        value.Replace("\\", "\\\\", StringComparison.Ordinal)
+             .Replace("\"", "\\\"", StringComparison.Ordinal);
+
+    /// <summary>
+    /// Escribe un cuerpo de error con el formato estandar de la Api (FR-026).
+    /// <para>
+    /// Duplica en pequeno lo que hace <see cref="ApiExceptionHandler"/>, y no por descuido: los
+    /// rechazos del esquema de autenticacion ocurren ANTES de que exista una excepcion, asi que no
+    /// pasan por el manejador de excepciones. Sin esto, el 401 saldria con el cuerpo vacio y seria
+    /// la unica respuesta de la Api que no respeta el contrato de error.
+    /// </para>
+    /// </summary>
+    private static Task WriteApiErrorAsync(
+        HttpResponse response,
+        int statusCode,
+        string error,
+        string message)
+    {
+        response.StatusCode = statusCode;
+
+        return response.WriteAsJsonAsync(
+            new ApiErrorResponse
+            {
+                Status = statusCode,
+                Error = error,
+                Message = message,
+            },
+            options: null,
+            contentType: "application/json");
     }
 
     private static IServiceCollection AddCorsPolicy(
@@ -76,54 +225,6 @@ public static class DependencyInjection
         return services;
     }
 
-    private static IServiceCollection AddJwtAuthentication(
-        this IServiceCollection services,
-        IConfiguration configuration)
-    {
-        var jwt = configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>() ?? new JwtOptions();
-
-        services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-            .AddJwtBearer(bearer =>
-            {
-                bearer.TokenValidationParameters = new TokenValidationParameters
-                {
-                    ValidateIssuer = true,
-                    ValidateAudience = true,
-                    ValidateLifetime = true,
-                    ValidateIssuerSigningKey = true,
-                    ValidIssuer = jwt.Issuer,
-                    ValidAudience = jwt.Audience,
-                    IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwt.Secret)),
-
-                    // El margen por defecto de 5 minutos extenderia de hecho el vencimiento pactado.
-                    ClockSkew = TimeSpan.FromSeconds(30),
-                };
-
-                bearer.Events = new JwtBearerEvents
-                {
-                    OnMessageReceived = context =>
-                    {
-                        // La API WebSocket del navegador no permite cabeceras personalizadas en
-                        // el handshake, de modo que el token viaja en el query string. Se limita
-                        // a las rutas de hubs para no ampliar la superficie de exposicion.
-                        var accessToken = context.Request.Query["access_token"];
-                        var path = context.HttpContext.Request.Path;
-
-                        if (!string.IsNullOrEmpty(accessToken) && path.StartsWithSegments("/hubs"))
-                        {
-                            context.Token = accessToken;
-                        }
-
-                        return Task.CompletedTask;
-                    },
-                };
-            });
-
-        services.AddAuthorization();
-
-        return services;
-    }
-
     private static IServiceCollection AddOpenApiDocument(this IServiceCollection services)
     {
         services.AddSwaggerGen(swagger =>
@@ -142,7 +243,7 @@ public static class DependencyInjection
                 Scheme = "bearer",
                 BearerFormat = "JWT",
                 In = ParameterLocation.Header,
-                Description = "Pega aqui el token devuelto por POST /api/auth/login.",
+                Description = "Pega aqui un token JWT valido (emitido fuera de esta Api; no hay endpoint de login en el alcance actual).",
                 Reference = new OpenApiReference
                 {
                     Type = ReferenceType.SecurityScheme,
@@ -152,6 +253,15 @@ public static class DependencyInjection
 
             swagger.AddSecurityDefinition(JwtBearerDefaults.AuthenticationScheme, scheme);
             swagger.AddSecurityRequirement(new OpenApiSecurityRequirement { [scheme] = [] });
+
+            // FR-024: operationId en camelCase orientado a la accion (createTask, listTasks,
+            // updateTask, deleteTask), derivado del nombre del metodo de accion (CreateTask,
+            // ListTasks, UpdateTask, DeleteTask).
+            swagger.CustomOperationIds(apiDescription =>
+            {
+                var actionName = apiDescription.ActionDescriptor.RouteValues["action"];
+                return actionName is null ? null : char.ToLowerInvariant(actionName[0]) + actionName[1..];
+            });
 
             var xmlFile = $"{Assembly.GetExecutingAssembly().GetName().Name}.xml";
             var xmlPath = Path.Combine(AppContext.BaseDirectory, xmlFile);

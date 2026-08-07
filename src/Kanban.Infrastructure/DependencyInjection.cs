@@ -1,10 +1,12 @@
+using Kanban.Application.Ports;
 using Kanban.Domain.Ports;
-using Kanban.Infrastructure.Auth;
+using Kanban.Infrastructure.Idempotency;
 using Kanban.Infrastructure.Options;
 using Kanban.Infrastructure.Persistence;
 using Kanban.Infrastructure.Persistence.Repositories;
-using Kanban.Infrastructure.Persistence.Seed;
+using Kanban.Infrastructure.ProjectMembership;
 using Kanban.Infrastructure.Realtime;
+using Kanban.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -37,11 +39,24 @@ public static class DependencyInjection
         });
 
         services.AddSingleton(TimeProvider.System);
+        services.AddMemoryCache();
+
+        // Repositorios de dominio (puertos implementados en infraestructura)
         services.AddScoped<IUserRepository, UserRepository>();
-        services.AddSingleton<IPasswordHasher, BCryptPasswordHasher>();
-        services.AddSingleton<ITokenProvider, JwtTokenProvider>();
+        services.AddScoped<IProjectMembershipValidator, ProjectMembershipValidator>();
+        services.AddScoped<ITareaRepository, TareaRepository>();
+        services.AddScoped<IPrioridadRepository, PrioridadRepository>();
+        services.AddScoped<IColumnaRepository, ColumnaRepository>();
+        services.AddScoped<IProyectoRepository, ProyectoRepository>();
+
+        // Almacenamiento de Idempotency-Key (puerto de aplicación)
+        services.AddScoped<IIdempotencyKeyStore, IdempotencyKeyStore>();
+
+        // Servicios de caché e idempotencia (HU-003: Gestión de Columnas)
+        services.AddScoped<IdempotencyCache>();
+
+        // Otros servicios
         services.AddScoped<IRealtimeNotifier, SignalRRealtimeNotifier>();
-        services.AddScoped<DummyDataSeeder>();
 
         return services;
     }
@@ -64,17 +79,6 @@ public static class DependencyInjection
             .Bind(configuration.GetSection(PostgresOptions.SectionName))
             .ValidateDataAnnotations()
             .ValidateOnStart();
-
-        services.AddOptions<JwtOptions>()
-            .Bind(configuration.GetSection(JwtOptions.SectionName))
-            .ValidateDataAnnotations()
-            .ValidateOnStart();
-
-        services.AddOptions<HashingOptions>()
-            .Bind(configuration.GetSection(HashingOptions.SectionName))
-            .ValidateDataAnnotations()
-            .ValidateOnStart();
-
         return services;
     }
 }

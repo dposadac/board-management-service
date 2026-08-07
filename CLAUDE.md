@@ -2,18 +2,20 @@
 For additional context about technologies to be used, project structure,
 shell commands, and other important information, read the current plan:
 
-**Plan vigente**: `specs/001-backend-hexagonal-baseline/plan.md`
-(HU-000 Linea Base Tecnica del Backend Hexagonal)
+**Plan vigente**: `specs/004-columns-crud/plan.md`
+(HU-003 Gestión de Columnas - CRUD API)
 
 Artefactos de apoyo del mismo directorio:
-- `spec.md` — requisitos, criterios de exito y resolucion de los 3 conflictos constitucionales
-- `research.md` — 13 decisiones tecnicas con su justificacion y alternativas descartadas
-- `data-model.md` — entidad `User`, configuracion Fluent API y las dos migraciones
-- `contracts/auth-api.md`, `contracts/board-hub.md` — contratos de API y del canal de tiempo real
-- `quickstart.md` — escenarios de validacion ejecutables
+- `spec.md` — requisitos, historias de usuario (5 user stories P1), criterios de aceptación, clarificaciones
+- `research.md` — decisiones tecnológicas (FluentValidation, IMemoryCache 24h, repositorio ports, validación async)
+- `data-model.md` — entidad Columna, validaciones, relaciones con Proyecto/Tarea, mapeo Fluent API (Database First)
+- `contracts/column-crud-api.md` — especificación OpenAPI de los 4 endpoints REST (POST, GET, PUT, DELETE) con ejemplos
+- `quickstart.md` — 11 escenarios de validación ejecutables (happy path, idempotencia, edge cases, error handling)
+- `checklists/requirements.md` — validación de calidad de especificación (35/35 items PASS)
 
-**Reglas vinculantes**: `.specify/memory/constitution.md` v1.0.0. Prevalece sobre cualquier otra
-convencion. Recordatorio de dos articulos que condicionan cada tarea: TDD obligatorio con nombres
-Gherkin y bloques AAA (Principio II), y prohibicion absoluta de ejecutar comandos git — los mensajes
-de commit se entregan redactados para que la persona los ejecute (Principio VII).
+**Reglas vinculantes**: `.specify/memory/constitution.md` v3.0.0. Prevalece sobre cualquier otra
+convencion. Recordatorio de tres articulos que condicionan cada tarea: TDD obligatorio con nombres
+Gherkin y bloques AAA (Principio II), autenticacion JWT reincorporada solo como validacion —
+sin endpoint de login (Principio V, enmienda v3.0.0), y prohibicion absoluta de ejecutar comandos
+git — los mensajes de commit se entregan redactados para que la persona los ejecute (Principio VIII).
 <!-- SPECKIT END -->

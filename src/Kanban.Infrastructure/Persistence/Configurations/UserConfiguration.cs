@@ -4,48 +4,60 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace Kanban.Infrastructure.Persistence.Configurations;
 
-/// <summary>
-/// Configuracion de persistencia de <see cref="User"/> mediante Fluent API.
-/// </summary>
-/// <remarks>
-/// El Articulo 5 prohibe Data Annotations sobre entidades de Domain: toda la configuracion
-/// de persistencia vive aqui para que la entidad no conozca la base de datos.
-/// </remarks>
 public sealed class UserConfiguration : IEntityTypeConfiguration<User>
 {
-    /// <inheritdoc />
     public void Configure(EntityTypeBuilder<User> builder)
     {
-        builder.ToTable("users");
+        builder.ToTable("usuarios");
 
-        builder.HasKey(user => user.Id);
+        builder.HasKey(u => u.Id);
 
-        builder.Property(user => user.Id)
+        builder.Property(u => u.Id)
             .HasColumnName("id")
             .ValueGeneratedNever();
 
-        builder.Property(user => user.Email)
-            .HasColumnName("email")
-            .HasMaxLength(256)
+        builder.Property(u => u.Name)
+            .HasColumnName("nombre")
+            .HasMaxLength(150)
             .IsRequired();
 
-        builder.Property(user => user.DisplayName)
-            .HasColumnName("display_name")
-            .HasMaxLength(120)
+        builder.Property(u => u.Email)
+            .HasColumnName("correo")
+            .HasMaxLength(150)
             .IsRequired();
 
-        builder.Property(user => user.PasswordHash)
-            .HasColumnName("password_hash")
-            .HasMaxLength(255)
+        builder.Property(u => u.PasswordHash)
+            .HasColumnName("contraseña")
+            .HasColumnType("text")
             .IsRequired();
 
-        builder.Property(user => user.CreatedAt)
-            .HasColumnName("created_at")
+        builder.Property(u => u.CreatedAt)
+            .HasColumnName("fecha_creacion")
             .IsRequired();
 
-        // Garantiza la identidad y convierte la busqueda de login en una consulta indexada.
-        builder.HasIndex(user => user.Email)
+        builder.Property(u => u.UpdatedAt)
+            .HasColumnName("fecha_actualizacion");
+
+        builder.HasIndex(u => u.Email)
             .IsUnique()
-            .HasDatabaseName("ix_users_email");
+            .HasDatabaseName("ix_usuarios_correo");
+
+        builder.HasMany(u => u.Tasks)
+            .WithOne(t => t.User)
+            .HasForeignKey(t => t.UserId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasMany(u => u.Projects)
+            .WithMany(p => p.Users)
+            .UsingEntity<UserProject>(
+                r => r.HasOne(up => up.Project).WithMany().HasForeignKey(up => up.ProjectId),
+                l => l.HasOne(up => up.User).WithMany().HasForeignKey(up => up.UserId),
+                j =>
+                {
+                    j.ToTable("usuarios_proyectos");
+                    j.HasKey(up => new { up.UserId, up.ProjectId });
+                    j.Property(up => up.UserId).HasColumnName("usuario_id");
+                    j.Property(up => up.ProjectId).HasColumnName("proyecto_id");
+                });
     }
 }

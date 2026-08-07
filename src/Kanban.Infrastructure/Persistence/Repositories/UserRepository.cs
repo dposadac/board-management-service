@@ -25,4 +25,8 @@ public sealed class UserRepository : IUserRepository
         _context.Users
             .AsNoTracking()
             .SingleOrDefaultAsync(user => user.Email == email, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<bool> ExistsAsync(Guid id, CancellationToken cancellationToken) =>
+        _context.Users.AnyAsync(user => user.Id == id, cancellationToken);
 }
