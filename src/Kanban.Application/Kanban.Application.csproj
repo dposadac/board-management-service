@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\Kanban.Domain\Kanban.Domain.csproj" />
+  </ItemGroup>
+
+  <!--
+    El Articulo 4 exige que esta capa exponga AddApplication(this IServiceCollection), lo que
+    obliga a referenciar las abstracciones de inyeccion de dependencias. Son abstracciones
+    puras, sin implementacion ni infraestructura: no comprometen la regla de dependencia.
+  -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+    <PackageReference Include="FluentValidation" />
+  </ItemGroup>
+  <ItemGroup>
+    <Folder Include="DTOs\" />
+    <Folder Include="UseCases\" />
+  </ItemGroup>
+
+</Project>

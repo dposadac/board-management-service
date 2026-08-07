@@ -1,0 +1,49 @@
+<Project>
+
+  <!--
+    Propiedades compartidas por todos los proyectos de la solucion.
+    Articulo 3 de la constitucion: el estilo se verifica en el build, no en revision manual.
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>12.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+  </PropertyGroup>
+
+  <!--
+    Supresiones nominadas. Cada una tiene motivo; ninguna debilita una regla de la
+    constitucion y dos existen porque la regla por defecto de StyleCop la contradice.
+    Detalle en specs/001-backend-hexagonal-baseline/research.md (R-005).
+  -->
+  <PropertyGroup>
+    <!-- SA1633: exige cabecera de licencia en cada archivo. Este proyecto no la necesita. -->
+    <!-- SA1101: exige prefijo this. Contradice el Articulo 3, que fija _ para campos privados. -->
+    <!-- SA1309: prohibe el prefijo _. Contradice directamente el Articulo 3. -->
+    <!-- SA1200: exige usings dentro del namespace. Contradice el estilo moderno de .NET. -->
+    <!-- SA1642/SA1643: exigen que la documentacion de constructores y destructores empiece
+         por un texto estandar en INGLES ("Initializes a new instance of..."). El Articulo 11
+         obliga a documentar en español, asi que ambas reglas son inaplicables aqui. -->
+    <NoWarn>$(NoWarn);SA1633;SA1101;SA1309;SA1200;SA1642;SA1643</NoWarn>
+  </PropertyGroup>
+
+  <!--
+    El Articulo 9 exige documentacion XML en los endpoints publicos. Fuera de Kanban.Api,
+    obligar un comentario en cada miembro publico generaria ruido sin valor, asi que CS1591
+    y SA1600 se silencian. En Kanban.Api permanecen como error: publicar un endpoint sin
+    documentar rompe el build, que es exactamente lo que la constitucion persigue.
+  -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' != 'Kanban.Api'">
+    <NoWarn>$(NoWarn);CS1591;SA1600</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="StyleCop.Analyzers" PrivateAssets="all" />
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)stylecop.json" Link="stylecop.json" />
+  </ItemGroup>
+
+</Project>

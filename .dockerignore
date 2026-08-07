@@ -1,0 +1,26 @@
+**/bin/
+**/obj/
+**/.vs/
+**/.vscode/
+**/.idea/
+.git/
+.gitignore
+.github/
+
+# Documentacion y andamiaje de Spec Kit: no forman parte de la imagen
+specs/
+docs/
+.specify/
+.claude/
+*.md
+
+# Nunca copiar secretos reales dentro de la imagen
+.env
+.env.local
+*.pfx
+*.key
+
+# Artefactos sueltos
+*.sql
+TestResults/
+tests/
